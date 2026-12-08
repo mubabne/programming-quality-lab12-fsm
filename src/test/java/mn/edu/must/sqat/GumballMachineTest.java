@@ -123,6 +123,15 @@ class GumballMachineTest {
         assertThrows(IllegalArgumentException.class, () -> new GumballMachine(-1));
     }
 
+    @Test
+    void lastGumballClearsCoinAfterInsertCoinThenTurnCrank() {
+        GumballMachine m = new GumballMachine(1);
+        assertTrue(m.insertCoin());
+        assertTrue(m.turnCrank());
+        assertMachine(m, SOLD_OUT, 0, 1);
+        assertFalse(m.hasCoin(), "The spent coin must be cleared after the last gumball");
+    }
+
     private static void assertOutcome(boolean actual, boolean expected, GumballMachine m,
                                       GumballMachine.State state, int stock, int dispensed) {
         assertEquals(expected, actual);

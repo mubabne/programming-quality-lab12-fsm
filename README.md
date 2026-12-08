@@ -28,23 +28,41 @@ OS name: "linux", version: "7.0.0-42-generic", arch: "amd64", family: "unix"
 Диаграм нь `GumballMachine.java`-ийн толгойн спецификацийг дагана. `turnCrank`-ийн guard нь бохь гаргахын **өмнөх** үлдэгдлийг заана. Сумын төгсгөл дэх `true`/`false` нь event-ийн буцаах утга.
 
 ```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 60, "rankSpacing": 80}}}%%
 stateDiagram-v2
-    direction LR
+    direction TB
     [*] --> IDLE : new GumballMachine(n) [n > 0] / hasCoin=false
     [*] --> SOLD_OUT : new GumballMachine(n) [n == 0] / hasCoin=false
 
     IDLE --> READY : insertCoin / hasCoin=true, true
-    IDLE --> IDLE : ejectCoin / false<br/>turnCrank / false<br/>refill(n) [n > 0] / gumballs+=n, true
+    IDLE --> IDLE
+    note left of IDLE
+        IDLE → IDLE
+        ejectCoin / өөрчлөлтгүй, false
+        turnCrank / өөрчлөлтгүй, false
+        refill(n) [n > 0] / gumballs+=n, true
+    end note
 
-    READY --> READY : insertCoin / false<br/>refill(n) [n > 0] / gumballs+=n, true
+    READY --> READY
+    note left of READY
+        READY → READY
+        insertCoin / илүү зоос буцаана, false
+        refill(n) [n > 0] / gumballs+=n, true
+    end note
     READY --> IDLE : ejectCoin / hasCoin=false, true<br/>turnCrank [gumballs > 1] / бохь гаргана, hasCoin=false, true
     READY --> SOLD_OUT : turnCrank [gumballs == 1] / бохь гаргана, hasCoin=false, true
 
-    SOLD_OUT --> SOLD_OUT : insertCoin / false<br/>ejectCoin / false<br/>turnCrank / false
+    SOLD_OUT --> SOLD_OUT
+    note left of SOLD_OUT
+        SOLD_OUT → SOLD_OUT
+        insertCoin / зоос буцаана, false
+        ejectCoin / өөрчлөлтгүй, false
+        turnCrank / өөрчлөлтгүй, false
+    end note
     SOLD_OUT --> IDLE : refill(n) [n > 0] / gumballs+=n, true
 ```
 
-Нийт **13 шилжилт**, эхлэлийн **2 сум** бий: IDLE-ээс 4, READY-гээс 5, SOLD_OUT-оос 4. Ижил эхлэл, төгсгөлтэй сумнуудын шошго давхцахаас сэргийлж нэг суманд хэд хэдэн мөрөөр бүлэглэсэн; мөр бүр нь тусдаа event, шилжилт. `false` гэсэн мөрүүд нь өөрчлөлтгүй, зоос орж ирсэн бол буцаана. `refill(n <= 0)` нь аль ч төлөвт `false` буцааж, бүх талбарыг хэвээр үлдээнэ; үүнийг B хэсгийн хүснэгтэд тусад нь тэмдэглэнэ.
+Нийт **13 шилжилт**, эхлэлийн **2 сум** бий: IDLE-ээс 4, READY-гээс 5, SOLD_OUT-оос 4. Ижил эхлэл, төгсгөлтэй шилжилтүүдийг нэг суманд бүлэглэсэн; мөр бүр нь тусдаа event, шилжилт. Өөр рүүгээ буцах сумны event-үүдийг тухайн төлөвийн хажуугийн тайлбарт жагсаасан. `refill(n <= 0)` нь аль ч төлөвт `false` буцааж, бүх талбарыг хэвээр үлдээнэ; үүнийг B хэсгийн хүснэгтэд тусад нь тэмдэглэнэ.
 
 Шалгах инвариантууд:
 
@@ -110,3 +128,17 @@ BUILD FAILURE
 **Хамгийн богино сөрөг жишээ: эхний бохь 1, `insertCoin → turnCrank`.** Эцэст нь бохь 0, төлөв SOLD_OUT болсон ч `hasCoin=true` үлдэж I3 зөрчигдөнө. Гүн 0, 1-д зөрчилгүй, гүн 2-т анхны зөрчил олдсон нь богино болохыг харуулна. 196 гэдэг нь дор хаяж нэг инвариант зөрчсөн **дарааллын тоо**, тус тусын assertion-ы нийлбэр биш.
 
 B хэсгийн `readyTurnCrankLastGumballBecomesSoldOut` мөн энэ хоёр event-ийг ажиллуулсан. Гэхдээ зөвхөн `true`, SOLD_OUT, үлдэгдэл 0, гаргасан бохь 1-ийг шалгасан тул мартагдсан `hasCoin` талбарыг анзаараагүй. Checker нь төлөв ба зоосны хамаарлыг I3-аар шалгаж алдааг барилаа.
+
+## D1. Засварын өмнөх регресс тест
+
+`lastGumballClearsCoinAfterInsertCoinThenTurnCrank` нь checker-ийн олсон жишээг энгийн JUnit тест болгосон. Эхний үлдэгдэл 1 үед `insertCoin`, `turnCrank` дуудаад SOLD_OUT, үлдэгдэл 0, гаргасан бохь 1, **`hasCoin=false`** гэдгийг шалгана.
+
+Кодыг засахаас өмнө `mvn test -Dtest=GumballMachineTest` ажиллуулахад [улаан гаралт](results/mvn-test-regression-red.txt) хадгалагдсан:
+
+```text
+The spent coin must be cleared after the last gumball ==> expected: <false> but was: <true>
+Tests run: 23, Failures: 1, Errors: 0, Skipped: 0
+BUILD FAILURE
+```
+
+Унасан assert нь `assertFalse(m.hasCoin())`. Энэ шатанд `src/main` нь Starter-тай ижил хэвээр.
