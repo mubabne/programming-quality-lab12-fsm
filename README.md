@@ -29,27 +29,22 @@ OS name: "linux", version: "7.0.0-42-generic", arch: "amd64", family: "unix"
 
 ```mermaid
 stateDiagram-v2
+    direction LR
     [*] --> IDLE : new GumballMachine(n) [n > 0] / hasCoin=false
     [*] --> SOLD_OUT : new GumballMachine(n) [n == 0] / hasCoin=false
 
     IDLE --> READY : insertCoin / hasCoin=true, true
-    IDLE --> IDLE : ejectCoin / өөрчлөлтгүй, false
-    IDLE --> IDLE : turnCrank / өөрчлөлтгүй, false
-    IDLE --> IDLE : refill(n) [n > 0] / gumballs+=n, true
+    IDLE --> IDLE : ejectCoin / false<br/>turnCrank / false<br/>refill(n) [n > 0] / gumballs+=n, true
 
-    READY --> READY : insertCoin / илүү зоос буцаана, false
-    READY --> IDLE : ejectCoin / hasCoin=false, true
-    READY --> IDLE : turnCrank [gumballs > 1] / бохь гаргана, hasCoin=false, true
+    READY --> READY : insertCoin / false<br/>refill(n) [n > 0] / gumballs+=n, true
+    READY --> IDLE : ejectCoin / hasCoin=false, true<br/>turnCrank [gumballs > 1] / бохь гаргана, hasCoin=false, true
     READY --> SOLD_OUT : turnCrank [gumballs == 1] / бохь гаргана, hasCoin=false, true
-    READY --> READY : refill(n) [n > 0] / gumballs+=n, true
 
-    SOLD_OUT --> SOLD_OUT : insertCoin / зоос буцаана, false
-    SOLD_OUT --> SOLD_OUT : ejectCoin / өөрчлөлтгүй, false
-    SOLD_OUT --> SOLD_OUT : turnCrank / өөрчлөлтгүй, false
+    SOLD_OUT --> SOLD_OUT : insertCoin / false<br/>ejectCoin / false<br/>turnCrank / false
     SOLD_OUT --> IDLE : refill(n) [n > 0] / gumballs+=n, true
 ```
 
-Нийт **13 шилжилт**, эхлэлийн **2 сум** бий: IDLE-ээс 4, READY-гээс 5, SOLD_OUT-оос 4. `refill(n <= 0)` нь аль ч төлөвт `false` буцааж, бүх талбарыг хэвээр үлдээнэ; үүнийг B хэсгийн хүснэгтэд тусад нь тэмдэглэнэ.
+Нийт **13 шилжилт**, эхлэлийн **2 сум** бий: IDLE-ээс 4, READY-гээс 5, SOLD_OUT-оос 4. Ижил эхлэл, төгсгөлтэй сумнуудын шошго давхцахаас сэргийлж нэг суманд хэд хэдэн мөрөөр бүлэглэсэн; мөр бүр нь тусдаа event, шилжилт. `false` гэсэн мөрүүд нь өөрчлөлтгүй, зоос орж ирсэн бол буцаана. `refill(n <= 0)` нь аль ч төлөвт `false` буцааж, бүх талбарыг хэвээр үлдээнэ; үүнийг B хэсгийн хүснэгтэд тусад нь тэмдэглэнэ.
 
 Шалгах инвариантууд:
 
@@ -89,3 +84,29 @@ BUILD SUCCESS
 ```
 
 13 шилжилтийг тус бүр өөр тест ажиллуулсан тул сонгосон загварын шилжилтийн хамралт **13/13 буюу 100%**. Тестүүд тухайн event-ийн буцаах утга, очих төлөв, үлдэгдэл, гаргасан бохины тоо зөв байгааг шалгасан. Энэ нь бүх дараалал, бүх оролт болон талбаруудын хоорондын бүх хамаарал зөв гэсэн баталгаа болохгүй; шилжилт бүрд I3-ыг тусад нь шалгаагүй.
+
+## C. Бүх богино дарааллын хайлт
+
+`ExplorerTest.allSequencesUpToDepthFivePreserveInvariants` нь гүнийг 0-оос 5 хүртэл өсгөж, эхний үлдэгдэл 0, 1, 3 бүрд `insertCoin`, `ejectCoin`, `turnCrank`, `refill(2)` event-үүдийн бүх дарааллыг ажиллуулна. Нэг дараалал бүрийг шинэ машинаас эхлүүлнэ. Дарааллын төгсгөлд I1–I3-ыг шалгана; бүх богино prefix өөрөө хайлтад орсон тул урт дарааллын дундах зөрчил ч тухайн prefix дээр илэрнэ.
+
+Хоосон дарааллыг оруулсан нийт тоо: `3 × (1 + 4 + 16 + 64 + 256 + 1024) = 4095`. Хайлтыг зөрчил дээр зогсоохгүй, харин хамгийн эхнийхийг хадгална. Гүн өсөх дараалалтай тул тэр жишээ хамгийн богино.
+
+`mvn test -Dtest=ExplorerTest`-ийн [бүтэн гаралт](results/checker-bug.txt):
+
+```text
+Depth 0: checked=3, violations=0
+Depth 1: checked=12, violations=0
+Depth 2: checked=48, violations=1
+Depth 3: checked=192, violations=7
+Depth 4: checked=768, violations=35
+Depth 5: checked=3072, violations=153
+Total sequences checked: 4095
+Violating sequences: 196
+Shortest counterexample: initial=1, events=[insertCoin, turnCrank], violated=[I3], state=SOLD_OUT, gumballs=0, hasCoin=true, dispensed=1
+Tests run: 1, Failures: 1, Errors: 0, Skipped: 0
+BUILD FAILURE
+```
+
+**Хамгийн богино сөрөг жишээ: эхний бохь 1, `insertCoin → turnCrank`.** Эцэст нь бохь 0, төлөв SOLD_OUT болсон ч `hasCoin=true` үлдэж I3 зөрчигдөнө. Гүн 0, 1-д зөрчилгүй, гүн 2-т анхны зөрчил олдсон нь богино болохыг харуулна. 196 гэдэг нь дор хаяж нэг инвариант зөрчсөн **дарааллын тоо**, тус тусын assertion-ы нийлбэр биш.
+
+B хэсгийн `readyTurnCrankLastGumballBecomesSoldOut` мөн энэ хоёр event-ийг ажиллуулсан. Гэхдээ зөвхөн `true`, SOLD_OUT, үлдэгдэл 0, гаргасан бохь 1-ийг шалгасан тул мартагдсан `hasCoin` талбарыг анзаараагүй. Checker нь төлөв ба зоосны хамаарлыг I3-аар шалгаж алдааг барилаа.
